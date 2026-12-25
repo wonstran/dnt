@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- `Detector.detect_fast()` (and so `detect()` and `detect_batch()` by default) is faster on CUDA:
+  a thread reads and resizes the next batches while the model runs, and RT-DETR's boxes are copied
+  back while the GPU works on the next batch. The detections are the same. Measured on an
+  RTX 5070 Ti with `batch=8` and `half=True`: RT-DETR-x 112 to 137 fps at 640x480 and 84 to
+  129 fps at 1080p; YOLO26x 153 to 174 and 132 to 180 fps. Up to 7 batches are in memory at a
+  time; lower `batch` if that is too much for large frames. Other devices, and `embed`, keep the
+  plain loop.
+- A video that ends before its last declared frame, such as a truncated file, now gives a
+  `RuntimeWarning`. The result is still what was read up to there, as before. The declared
+  number can be too high for an intact file, so one missing frame at the very end is ignored.
+  Some MKV files and clips cut without re-encoding lack more, so check the file before you
+  discard the result.
+
+### New
+- `Detector.detect()`, `detect_fast()` and `detect_batch()` take `strict` (default `False`). With
+  `strict=True`, a video that cannot be opened or that ends early raises `RuntimeError` instead,
+  and no `iou_file` is written; the fast path keeps the finished frames in `<iou_file>.part`.
+  Not for files that declare several frames too many (see above): they raise every time.
+
 ## 0.3.4.2 — 2026-11-05
 
 ### New
