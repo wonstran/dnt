@@ -301,20 +301,21 @@ def _note_block(text, start_marker):
     return " ".join(" ".join(block).split())
 
 
-def _newest_changelog_section(log):
-    """Return the heading and the text of the newest section of the changelog."""
+def _changelog_section(log, marker):
+    """Return the heading and the text of the newest changelog section with a line that starts with ``marker``."""
     assert log.startswith("# Changelog\n\n## ")
-    newest = log.split("\n## ", 2)[1]  # the text after "# Changelog" up to the second heading
-    return "## " + newest.split("\n", 1)[0], newest
+    section = next(s for s in log.split("\n## ")[1:] if f"\n{marker}" in s)
+    return "## " + section.split("\n", 1)[0], section
 
 
 def test_docs_and_changelog_state_the_limitation_accurately():
     index = (ROOT / "docs/api/refine/index.md").read_text()
     log = (ROOT / "docs/changelog.md").read_text()
-    heading, newest = _newest_changelog_section(log)
+    limitation = "- This release scores with motion only"
+    heading, release = _changelog_section(log, limitation)
     notes = {
         "index.md": _note_block(index, '!!! note "Current limitations"'),
-        "changelog": _note_block(newest, "- This release scores with motion only"),
+        "changelog": _note_block(release, limitation),
     }
     for where, note in notes.items():
         for word in ("HUMAN_PENDING", "motion", "occlusion", "ambiguous", "static",
@@ -334,21 +335,20 @@ def test_docs_and_changelog_state_the_limitation_accurately():
         # final review M9: hint-less rider reclasses stay pending; in-vehicle needs context
         assert "Rider reclasses whose subtype no ReClass hint settles are pending too" in note
         assert "In-vehicle drops need a context file" in note and "`--context`" in note, where
-    assert "dnt-refine run" in index and "dnt-refine run" in newest
+    assert "dnt-refine run" in index and "dnt-refine run" in release
     assert log.index(heading) < log.index("## 0.3.3")
     # final review M8: the root CHANGELOG.md mirrors docs/changelog.md
     assert (ROOT / "CHANGELOG.md").read_text() == log
     # plan 2: the appearance feature is documented where users look for it
     assert "refine-dino" in index and "encoder.kind: none" in index and "features.npz" in index
-    assert "refine-dino" in newest and "encoder_factory" in newest
+    assert "refine-dino" in release and "encoder_factory" in release
     assert "api/refine/appearance.md" in (ROOT / "mkdocs.yml").read_text()
     assert (ROOT / "docs/api/refine/appearance.md").is_file()
 
 
-def test_the_newest_changelog_section_is_found_under_any_heading():
-    log = "# Changelog\n\n## 0.3.5 - 2026-11-01\n\n### New\n- a\n\n## 0.3.4\n\n- b\n"
-    assert _newest_changelog_section(log) == ("## 0.3.5 - 2026-11-01",
-                                              "0.3.5 - 2026-11-01\n\n### New\n- a\n")
+def test_the_changelog_section_with_a_note_is_found_under_any_heading():
+    log = "# Changelog\n\n## Unreleased\n\n- a\n\n## 0.3.5 - 2026-11-01\n\n- note: b\n\n## 0.3.4\n\n- note: c\n"
+    assert _changelog_section(log, "- note") == ("## 0.3.5 - 2026-11-01", "0.3.5 - 2026-11-01\n\n- note: b\n")
 
 
 def test_missing_encoder_package_is_a_clean_error(tmp_path, capsys, synthetic_video, monkeypatch):

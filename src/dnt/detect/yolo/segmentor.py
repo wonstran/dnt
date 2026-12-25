@@ -20,7 +20,7 @@ from ..._video import FrameSeeker
 from .detector import Detector
 
 
-class SegmentorModel(str, Enum):  # ruff: ignore[replace-str-enum]
+class SegmentorModel(str, Enum):  # noqa: UP042
     """Enum of available segmentation model weights."""
 
     YOLOv8xSeg = "yolov8x-seg.pt"
