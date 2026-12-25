@@ -16,6 +16,7 @@ from tqdm import tqdm
 from ultralytics import YOLO
 
 from ..._device import half_allowed, predict_precision_kwargs, resolve_device
+from ..._video import FrameSeeker
 from .detector import Detector
 
 
@@ -406,7 +407,7 @@ class Segmentor:
             desc += f" {message}"
         pbar = tqdm(total=frame_total, desc=desc, unit=" frames", disable=not verbose)
 
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        FrameSeeker(input_video).seek(cap, start_frame)
         while cap.isOpened():
             pos_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
             ret, frame = cap.read()
@@ -554,7 +555,7 @@ class Segmentor:
                 frame_ids.clear()
 
             if start_frame <= end_frame:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+                FrameSeeker(input_video).seek(cap, start_frame)
                 while cap.isOpened():
                     pos_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
                     ret, frame = cap.read()
@@ -633,8 +634,9 @@ class Segmentor:
 
         results: list[dict] = []
         pbar = tqdm(total=len(frames), unit=" frames", disable=not verbose)
+        seeker = FrameSeeker(input_video)
         for pos_frame in frames:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, pos_frame)
+            seeker.seek(cap, pos_frame)
             ret, frame = cap.read()
             if not ret:
                 continue
@@ -770,7 +772,7 @@ class Segmentor:
             cap.release()
             raise ValueError("The given frame is out of range.")
 
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame)
+        FrameSeeker(input_video).seek(cap, frame)
         ret, frame_img = cap.read()
         if not ret:
             cap.release()

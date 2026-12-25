@@ -22,6 +22,7 @@ from ultralytics import RTDETR, YOLO
 from ultralytics.models.rtdetr import RTDETRPredictor
 
 from ..._device import half_allowed, predict_precision_kwargs, resolve_device
+from ..._video import FrameSeeker
 from ._overlap import Batches, Stages, overlapped, sequential
 
 
@@ -551,7 +552,7 @@ class Detector:
             """Yield the numbers and images of up to `batch` frames at a time, then release the video."""
             nonlocal unreadable
             try:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+                FrameSeeker(input_video).seek(cap, start_frame)
                 frame_ids, im0s = [], []
                 while (pos_frame := int(cap.get(cv2.CAP_PROP_POS_FRAMES))) <= end_frame:
                     ret, frame = cap.read()
@@ -779,7 +780,7 @@ class Detector:
 
         results: list[dict] = []
         frame_idx = start_frame
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        FrameSeeker(input_video).seek(cap, frame_idx)
 
         win_name = "Detection (press q/ESC to quit)"
         if show:
@@ -1120,9 +1121,10 @@ class Detector:
 
         pbar = tqdm(total=len(frames), unit=" frames") if verbose else None
 
+        seeker = FrameSeeker(input_video)
         for pos_frame in frames:
             # move to target frame
-            cap.set(cv2.CAP_PROP_POS_FRAMES, pos_frame)
+            seeker.seek(cap, pos_frame)
             ret, frame = cap.read()
             if not ret:
                 # e.g. frame index out of range

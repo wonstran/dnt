@@ -15,6 +15,8 @@ import dateparser
 import easyocr
 import numpy as np
 
+from .._video import FrameSeeker
+
 
 class TimestampExtractor:
     """A class for extracting timestamps from images and videos using OCR.
@@ -95,7 +97,7 @@ class TimestampExtractor:
 
         """
         cap = cv2.VideoCapture(video_path)
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame)
+        FrameSeeker(video_path).seek(cap, frame)
         ret, img = cap.read()
         cap.release()
 
@@ -119,7 +121,6 @@ class TimestampExtractor:
 
         """
         cap = cv2.VideoCapture(video_path)
-        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
         tot = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
         for frame in range(0, tot - 1):

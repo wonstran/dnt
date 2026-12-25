@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from .._video import FrameSeeker
 from ..shared.util import load_classes
 
 
@@ -782,7 +783,7 @@ class Labeler:
                 else:
                     pbar.set_description_str(f"Labeling {input_video} ")
 
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        FrameSeeker(input_video).seek(cap, start_frame)
         while cap.isOpened():
             pos_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
             ret, frame = cap.read()
@@ -1554,7 +1555,7 @@ class Labeler:
         else:
             pbar.set_description_str(f"Cutting {input_video} ")
 
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        FrameSeeker(input_video).seek(cap, start_frame)
         while cap.isOpened():
             pos_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
             ret, frame = cap.read()
@@ -1680,8 +1681,9 @@ class Labeler:
         pbar = tqdm(total=len(frames), unit=" frames")
         pbar.set_description_str("Extracting frame")
 
+        seeker = FrameSeeker(input_video)
         for frame in frames:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame)
+            seeker.seek(cap, frame)
             ret, frame_read = cap.read()
 
             if prefix is None:
@@ -1746,13 +1748,14 @@ class Labeler:
             raise OSError("Couldn't open webcam or video")
 
         pbar = tqdm(total=len(ids), unit=" frame")
+        seeker = FrameSeeker(input_video)
         for id in ids:
             pbar.set_description_str("Extracting track: " + str(id))
             selected = tracks[tracks["track"] == id]
             if len(selected) > 0:
                 for _, track in selected.iterrows():
                     frame = track["frame"]
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, frame)
+                    seeker.seek(cap, frame)
                     ret, img = cap.read()
 
                     if ret:

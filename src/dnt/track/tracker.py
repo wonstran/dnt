@@ -22,6 +22,7 @@ import yaml
 from tqdm import tqdm
 
 from .._device import half_allowed, resolve_device, to_boxmot_device
+from .._video import FrameSeeker
 from . import _boxmot_compat as bx
 
 
@@ -1337,7 +1338,7 @@ class Tracker:
         pbar = tqdm(total=total_frames, desc=desc, unit="frames", disable=not verbose)
 
         results: list[list[float | int]] = []
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        FrameSeeker(video_file).seek(cap, start_frame)
         preview_enabled = show
         window_title = "Tracking Preview | s: show preview | ESC: hide preview | q: quit tracking"
         control_title = "Tracking Control"

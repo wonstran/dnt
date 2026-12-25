@@ -16,6 +16,14 @@
   Some MKV files and clips cut without re-encoding lack more, so check the file before you
   discard the result.
 
+### Fixed
+- Wrong frame numbers and lost frames with some MPEG-TS (`.ts`) videos, those with B-frames. OpenCV
+  cannot go to a frame before the second keyframe of such a file, and dnt always told it to go to
+  the start frame, even frame 0. The frames before that keyframe were skipped and the rest numbered
+  as if they had not been, so detections, tracks, masks, labelled videos, clips and extracted
+  frames did not match the video. **Redo results made from `.ts` videos with an earlier version.**
+  Other formats tested (MP4, MKV, AVI) were not affected.
+
 ### New
 - `Detector.detect()`, `detect_fast()` and `detect_batch()` take `strict` (default `False`). With
   `strict=True`, a video that cannot be opened or that ends early raises `RuntimeError` instead,
