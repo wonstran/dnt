@@ -1,8 +1,75 @@
 # Changelog
 
-## 0.3.4.2 — 2026-11-05
+## Unreleased
+
+### Changed
+- `Detector.detect_fast()` (and so `detect()` and `detect_batch()` by default) is faster on CUDA:
+  a thread reads and resizes the next batches while the model runs, and RT-DETR's boxes are copied
+  back while the GPU works on the next batch. The detections are the same. Measured on an
+  RTX 5070 Ti with `batch=8` and `half=True`: RT-DETR-x 112 to 137 fps at 640x480 and 84 to
+  129 fps at 1080p; YOLO26x 153 to 174 and 132 to 180 fps. Up to 7 batches are in memory at a
+  time; lower `batch` if that is too much for large frames. Other devices, and `embed`, keep the
+  plain loop.
+- A video that ends before its last declared frame, such as a truncated file, now gives a
+  `RuntimeWarning`. The result is still what was read up to there, as before. The declared
+  number can be too high for an intact file, so one missing frame at the very end is ignored.
+  Some MKV files and clips cut without re-encoding lack more, so check the file before you
+  discard the result.
+
+### Fixed
+- Wrong frame numbers and lost frames with some MPEG-TS (`.ts`) videos, those with B-frames. OpenCV
+  cannot go to a frame before the second keyframe of such a file, and dnt always told it to go to
+  the start frame, even frame 0. The frames before that keyframe were skipped and the rest numbered
+  as if they had not been, so detections, tracks, masks, labelled videos, clips and extracted
+  frames did not match the video. **Redo results made from `.ts` videos with an earlier version.**
+  Other formats tested (MP4, MKV, AVI) were not affected.
 
 ### New
+- `Detector.detect()`, `detect_fast()` and `detect_batch()` take `strict` (default `False`). With
+  `strict=True`, a video that cannot be opened or that ends early raises `RuntimeError` instead,
+  and no `iou_file` is written; the fast path keeps the finished frames in `<iou_file>.part`.
+  Not for files that declare several frames too many (see above): they raise every time.
+
+## 0.3.4.2 — 2026-11-05
+
+### Changed
+- `dnt.refine` output for the vehicle target changes by default: tracks that reverse are split
+  by the new `reversal` stage. Set `reversal: {enabled: false}` for the previous output.
+- The person re-classifier is now `PedReClass`, with the arguments `ReClass` had. `ReClass` is
+  a router: `ReClass(kind="ped" | "veh" | "twowheel", **kwargs)` builds `PedReClass`,
+  `VehReClass` or `TwoWheelReClass` with `kwargs` and forwards `re_classify` and attribute
+  reads to it. `ReClass(num_frames=...)` with keyword arguments still builds a `PedReClass`;
+  positional arguments no longer do, because the first one is `kind`.
+
+### New
+- Stage `reversal` in `dnt.refine` splits a vehicle track where its direction reverses (two
+  vehicles that share one tracker ID). Link and dedup never join the two parts again, also
+  through a third track or after a merge replaces one part's rows. See "Vehicle reversals" in
+  the refine docs.
+- `dedup` merges nested duplicate boxes: two tracks observed together that box one object (a
+  torso inside a full body, or a bicycle and a motorcycle box on one machine) are a candidate
+  even when densely co-observed (`dedup.nested_containment`, default 0.8). They need appearance,
+  except when the boxes are all but identical (`dedup.duplicate_iou`, default 0.9), because
+  boxes that cover each other occlude each other's crop.
+- `TwoWheelReClass` decides whether two-wheeler tracks are bicycles (1) or motorcycles (3). It
+  re-detects nothing: it matches each track against motorcycle and bicycle detections you
+  already have (tables or headerless files) and the class the track carries. A clear majority
+  decides; mixed evidence goes to an optional VLM; a larger overlap then the larger class vote
+  decides otherwise. Each kept track gets one class on every row. Stand-up scooters and
+  skateboards, and tracks the VLM calls pedestrian or scooter rider, are dropped, or with
+  `scooter="keep"` kept as class 36. Per-track reasons are in `decisions`.
+- `ReClass(rider_map=...)` sets the class each VLM rider answer stands for. Mapping an answer
+  to `default_class` leaves the track a pedestrian, for pipelines where another stage owns
+  bicycles and motorcycles.
+- `ReClass` classifies riders. It now matches bicycle, motorcycle and skateboard/scooter
+  detections (`match_class` defaults to `[1, 3, 36]`; it was `[1, 36]`) and can ask a VLM about
+  tracks the overlap does not settle. A class that is the only one to overlap on at least
+  `min_support` (default 0.5) of the sampled frames is accepted; a weak overlap, or several
+  classes at once, goes to the model, which answers pedestrian, cyclist, motorcycle rider,
+  scooter rider or unclear. A track with no overlap stays a pedestrian and is never sent. New
+  arguments `vlm`, `vlm_crops`, `vlm_api_key`, `vlm_backend_factory` and `min_support`, and a
+  `decisions` table. Without `vlm`, the best overlap still wins, so the output is unchanged
+  apart from the added motorcycle class.
 - `dnt.refine` merges interleaved duplicate tracks. A tracker sometimes alternates IDs on one
   person from frame to frame; the fill stage then interpolated each ID into the other's frames,
   so the output showed overlapping boxes on one person. The new `dedup` stage runs between

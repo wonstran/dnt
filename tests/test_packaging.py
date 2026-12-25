@@ -14,7 +14,7 @@ def test_version_consistent():
 
 
 def test_metadata_constraints():
-    assert PROJECT["requires-python"] == ">=3.11"
+    assert PROJECT["requires-python"] == ">=3.11,<3.13"  # boxmot 16.0.11 needs Python < 3.13
     deps = PROJECT["dependencies"]
     assert "boxmot==16.0.11" in deps
     assert "ultralytics>=8.4.14,<9" in deps

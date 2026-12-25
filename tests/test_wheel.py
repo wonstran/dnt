@@ -16,7 +16,8 @@ pytestmark = pytest.mark.slow
 def wheel(tmp_path_factory):
     out = tmp_path_factory.mktemp("dist")
     subprocess.run([sys.executable, "-m", "build", "--wheel", "--outdir", str(out), str(ROOT)], check=True)
-    return next(out.glob("dnt-0.3.3-*.whl"))
+    [built] = out.glob("dnt-*.whl")
+    return built
 
 
 BUNDLED = ("dnt/track/reid_weights/osnet_x1_0_msmt17.pt", "dnt/detect/signal/weights/ped_signal.pt")

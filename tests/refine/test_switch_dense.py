@@ -87,7 +87,11 @@ def test_a_provider_that_is_dense_but_identical_changes_nothing():
     assert plain.events and len(plain.events) == len(dense.events)
     for a, b in zip(plain.events, dense.events, strict=True):
         assert a.params == b.params and a.algo_score == pytest.approx(b.algo_score, abs=1e-12)
-        assert a.signals == pytest.approx(b.signals, abs=1e-12, nan_ok=True)
+        assert a.signals.keys() == b.signals.keys()
+        for name, want in b.signals.items():  # one by one: approx() rejects a dict with lists in it
+            if not isinstance(want, (list, tuple, dict)):
+                want = pytest.approx(want, abs=1e-12, nan_ok=True)
+            assert a.signals[name] == want, name
 
 
 def _crafted(n, cuts, candidates, every=5):
@@ -213,6 +217,12 @@ def test_dense_samples_are_merged_into_the_track_samples():
     assert len(info["emb"]) == len(ef)
 
 
+def _assert_same_cuts(got, want):
+    """Assert that both event lists cut at the same frames, in order, with the same scores."""
+    assert [e.params["cut_frame"] for e in got] == [e.params["cut_frame"] for e in want]
+    assert [e.algo_score for e in got] == pytest.approx([e.algo_score for e in want])
+
+
 @pytest.mark.parametrize("gap", [12, 20, 40])
 @pytest.mark.parametrize("every", [5, 1])
 def test_a_switch_across_an_occlusion_gap_is_kept(gap, every):
@@ -226,8 +236,7 @@ def test_a_switch_across_an_occlusion_gap_is_kept(gap, every):
     plain = propose_splits(work, cfg, FPS, ArrayAppearance({1: (frames, emb)}))
     dense = propose_splits(work, cfg, FPS, CoarseArrayAppearance({1: (frames, emb)}, every=every))
     assert plain.events and plain.events[0].params["cut_frame"] == 56 + gap
-    got = [(e.params["cut_frame"], e.algo_score) for e in dense.events]
-    assert got == pytest.approx([(e.params["cut_frame"], e.algo_score) for e in plain.events])
+    _assert_same_cuts(dense.events, plain.events)
     assert dense.candidates[1] == plain.candidates[1]
 
 
@@ -247,8 +256,7 @@ def test_dense_every_frame_matches_the_plain_provider_on_random_tracks(seed):
     a = propose_splits(work, cfg, FPS, ArrayAppearance(tab))
     b = propose_splits(work, cfg, FPS, CoarseArrayAppearance(tab, every=1))
     assert a.candidates == b.candidates and a.weak_cuts == b.weak_cuts
-    got = [(e.params["cut_frame"], e.algo_score) for e in b.events]
-    assert got == pytest.approx([(e.params["cut_frame"], e.algo_score) for e in a.events])
+    _assert_same_cuts(b.events, a.events)
 
 
 def test_relocate_without_a_baseline_returns_the_candidate_and_writes_nothing():

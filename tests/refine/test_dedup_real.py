@@ -21,8 +21,10 @@ GROUP = (122, 125, 134)  # one person, confirmed on video (spec 1)
 
 
 def _files(clip):
-    track_file = next(DATA.glob(f"*{clip}_ped_track.txt"))
-    ledger = next(DATA.glob(f"*{clip}_ped_track_refined_p3.ledger.jsonl"))
+    track_file = next(DATA.glob(f"*{clip}_ped_track.txt"), None)
+    ledger = next(DATA.glob(f"*{clip}_ped_track_refined_p3.ledger.jsonl"), None)
+    if track_file is None or ledger is None:
+        pytest.skip(f"the recorded tracks of the {clip} clip are not in {DATA}")
     return track_file, ledger, Ledger.read(ledger).header
 
 

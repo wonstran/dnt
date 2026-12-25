@@ -1,4 +1,7 @@
 import inspect
+import threading
+import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import cv2
@@ -9,6 +12,7 @@ import torch
 from fake_ultralytics import FakeModel
 
 from dnt.detect.yolo import detector as det_mod
+from dnt.detect.yolo._overlap import Stages
 from dnt.detect.yolo.detector import DetectorModel
 
 
@@ -547,3 +551,265 @@ def test_detect_image_matches_detect_frames(fake, synthetic_video):
     pd.testing.assert_frame_equal(
         d.detect_image(img, frame=3), d.detect_frames(str(video), [3], verbose=False)
     )
+
+
+# --- overlapped reading and inference (CUDA), with the fake infer() split into stages ---
+
+
+def _staged_prepare():
+    """The boxes of `_fake_prepare()`, computed in the overlapped loop's three stages."""
+    infer = _fake_prepare()()
+    return lambda: Stages(load=lambda frames: frames, start=infer, finish=lambda arrays: arrays)
+
+
+@pytest.mark.parametrize("kw", [{}, {"start_frame": 13, "end_frame": 57}], ids=["whole", "range"])
+def test_run_batched_overlapped_writes_the_same_file(fake, synthetic_video, tmp_path, kw):
+    video, _ = synthetic_video
+    d = det_mod.Detector(model=DetectorModel.YOLO26n, device="cpu")
+    ref, out = tmp_path / "ref_iou.txt", tmp_path / "v_iou.txt"
+    expected = _run(d, video, str(ref), batch=4, **kw)
+    df = d._run_batched(str(video), _staged_prepare(), iou_file=str(out), batch=4, verbose=False, **kw)
+    assert len(expected) > 0
+    pd.testing.assert_frame_equal(df, expected)
+    assert out.read_text() == ref.read_text()
+
+
+def test_run_batched_overlapped_error_keeps_part_file_and_resumes(fake, synthetic_video, tmp_path):
+    video, _ = synthetic_video
+    d = det_mod.Detector(model=DetectorModel.YOLO26n, device="cpu")
+    ref, out = tmp_path / "ref_iou.txt", tmp_path / "v_iou.txt"
+    _run(d, video, str(ref), batch=4)
+    calls = []
+
+    def failing():
+        stages = _staged_prepare()()
+
+        def start(frames):
+            calls.append(1)
+            if len(calls) == 6:
+                raise RuntimeError("out of memory")
+            return stages.start(frames)
+
+        return stages._replace(start=start)
+
+    with pytest.raises(RuntimeError, match="out of memory"):
+        d._run_batched(str(video), failing, iou_file=str(out), batch=4, verbose=False)
+    part = Path(f"{out}.part")
+    assert not out.exists()
+    assert part.read_text() and ref.read_text().startswith(part.read_text())
+
+    d._run_batched(str(video), _staged_prepare(), iou_file=str(out), batch=4, verbose=False)
+    assert out.read_text() == ref.read_text()
+    assert not part.exists()
+
+
+@pytest.mark.parametrize(("device", "embed", "overlaps"), [
+    ("cuda:0", None, True), ("cuda", None, True), ("cuda:0", [3], False), ("cpu", None, False), ("mps", None, False),
+])
+def test_only_cuda_without_embeddings_overlaps(fake, monkeypatch, device, embed, overlaps):
+    d = det_mod.Detector(model=DetectorModel.YOLO26n, device="cpu", embed=embed)
+    d.device = device
+    monkeypatch.setattr(d, "_ensure_predictor", object)
+    seen = []
+    monkeypatch.setattr(d, "_run_batched", lambda video, prepare, **kw: seen.append(prepare()))
+    d.detect_fast("v.mp4")
+    assert isinstance(seen[0], Stages) is overlaps
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_video_is_released_by_the_reader_and_never_during_a_read(fake, synthetic_video, monkeypatch, fails):
+    real, log = cv2.VideoCapture, []
+
+    class Watched:
+        def __init__(self, path):
+            self._cap, self._busy = real(path), False
+
+        def __getattr__(self, name):
+            return getattr(self._cap, name)
+
+        def read(self):
+            self._busy = True
+            time.sleep(0.005)
+            result = self._cap.read()
+            self._busy = False
+            return result
+
+        def release(self):
+            log.append((threading.current_thread().name, self._busy))
+            self._cap.release()
+
+    monkeypatch.setattr(det_mod.cv2, "VideoCapture", Watched)
+    d = det_mod.Detector(model=DetectorModel.YOLO26n, device="cpu")
+    stages = _staged_prepare()()
+
+    def start(frames):
+        if fails:
+            raise RuntimeError("out of memory")
+        return stages.start(frames)
+
+    with pytest.raises(RuntimeError) if fails else nullcontext():
+        d._run_batched(str(synthetic_video[0]), lambda: stages._replace(start=start), end_frame=20, verbose=False)
+    assert log == [("dnt-read-ahead", False)]
+
+
+def test_video_is_released_when_the_model_cannot_be_prepared(fake, synthetic_video, monkeypatch):
+    real, released = cv2.VideoCapture, []
+
+    class Watched:
+        def __init__(self, path):
+            self._cap = real(path)
+
+        def __getattr__(self, name):
+            return getattr(self._cap, name)
+
+        def release(self):
+            released.append(1)
+            self._cap.release()
+
+    def prepare():
+        raise RuntimeError("no weights")
+
+    monkeypatch.setattr(det_mod.cv2, "VideoCapture", Watched)
+    d = det_mod.Detector(model=DetectorModel.YOLO26n, device="cpu")
+    with pytest.raises(RuntimeError, match="no weights"):
+        d._run_batched(str(synthetic_video[0]), prepare, verbose=False)
+    assert released == [1]
+
+
+@pytest.mark.model
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA GPU")
+@pytest.mark.parametrize(("model", "classes"), [
+    (DetectorModel.RTDETRx, None), (DetectorModel.RTDETRx, [0, 2, 7, 9, 36]), (DetectorModel.YOLO26n, None),
+])
+@pytest.mark.parametrize("half", [False, True])
+def test_overlapped_matches_sequential_on_cuda(synthetic_video, tmp_path, model, classes, half):
+    video, _ = synthetic_video
+    d = det_mod.Detector(model=model, device="cuda:0", half=half, conf=0.001, nms=0.99, classes=classes)
+    out = tmp_path / "v_iou.txt"
+    fast = d.detect_fast(str(video), iou_file=str(out), batch=8, verbose=False)
+    predictor = d._ensure_predictor()
+    sequential = d._run_batched(
+        str(video), lambda: lambda im0s: d._predict_arrays(predictor, im0s, str(video)), batch=8, verbose=False
+    )
+    assert len(sequential) > 0
+    pd.testing.assert_frame_equal(fast, sequential)
+    assert out.read_text() == sequential.to_csv(index=False, header=False)
+
+
+# --- a video that ends before its declared last frame ---
+
+STOP = 20
+
+
+def _truncate(monkeypatch, stop, declared=None):
+    """Make every video unreadable from frame `stop` on; it declares `declared` frames, or its real number."""
+    real = cv2.VideoCapture
+
+    class Truncated:  # a wrapper: subclassing the C type cv2.VideoCapture corrupts memory
+        def __init__(self, path):
+            self._cap = real(path)
+
+        def __getattr__(self, name):
+            return getattr(self._cap, name)
+
+        def get(self, prop):
+            return declared if declared and prop == cv2.CAP_PROP_FRAME_COUNT else self._cap.get(prop)
+
+        def read(self):
+            return (False, None) if self._cap.get(cv2.CAP_PROP_POS_FRAMES) >= stop else self._cap.read()
+
+    monkeypatch.setattr(det_mod.cv2, "VideoCapture", Truncated)
+
+
+@pytest.fixture
+def short_video(synthetic_video, monkeypatch):
+    """The synthetic video, unreadable from frame `STOP` on although it declares more frames."""
+    _truncate(monkeypatch, STOP)
+    return synthetic_video[0]
+
+
+def _detector_for_path(monkeypatch, fast):
+    """A Detector on the fast or the traditional path that needs no real model."""
+    d = det_mod.Detector(model=DetectorModel.YOLO26n, device="cpu", fast=fast)
+    monkeypatch.setattr(d, "_ensure_predictor", object)
+    monkeypatch.setattr(d, "_predict_arrays", lambda predictor, im0s, path: _fake_prepare()()(im0s))
+    return d
+
+
+@pytest.mark.parametrize("fast", [True, False])
+def test_video_that_ends_early_warns_and_keeps_the_result(fake, short_video, tmp_path, monkeypatch, fast):
+    d = _detector_for_path(monkeypatch, fast)
+    out = tmp_path / "v_iou.txt"
+    with pytest.warns(RuntimeWarning, match=f"past frame {STOP}"):
+        df = d.detect(str(short_video), iou_file=str(out), verbose=False)
+    assert 0 < df.frame.max() < STOP
+    assert out.read_text() == df.to_csv(index=False, header=False)
+
+
+@pytest.mark.parametrize("fast", [True, False])
+def test_strict_raises_when_a_video_ends_early(fake, short_video, tmp_path, monkeypatch, fast):
+    d = _detector_for_path(monkeypatch, fast)
+    out = tmp_path / "v_iou.txt"
+    with pytest.raises(RuntimeError, match=f"past frame {STOP}"):
+        d.detect(str(short_video), iou_file=str(out), verbose=False, strict=True)
+    assert not out.exists()
+    assert Path(f"{out}.part").exists() is fast  # only the fast path can resume
+
+
+def test_strict_detect_batch_raises(fake, short_video, tmp_path, monkeypatch):
+    d = _detector_for_path(monkeypatch, fast=True)
+    with pytest.raises(RuntimeError, match=f"past frame {STOP}"):
+        d.detect_batch([str(short_video)], output_path=str(tmp_path), verbose=False, strict=True)
+
+
+@pytest.mark.parametrize("fast", [True, False])
+def test_strict_raises_when_a_video_cannot_be_opened(fake, monkeypatch, fast):
+    d = _detector_for_path(monkeypatch, fast)
+    with pytest.raises(RuntimeError, match="Cannot open video"):
+        d.detect("no_such_file.mp4", verbose=False, strict=True)
+
+
+@pytest.mark.parametrize("fast", [True, False])
+@pytest.mark.parametrize("end_frame", [None, STOP - 1])
+def test_no_warning_when_the_whole_range_was_read(fake, synthetic_video, monkeypatch, recwarn, fast, end_frame):
+    d = _detector_for_path(monkeypatch, fast)
+    d.detect(str(synthetic_video[0]), end_frame=end_frame, verbose=False, strict=True)
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+
+@pytest.mark.parametrize("fast", [True, False])
+def test_only_the_last_declared_frame_missing_is_not_reported(fake, synthetic_video, monkeypatch, recwarn, fast):
+    # an intact MKV file can declare one frame too many
+    _truncate(monkeypatch, STOP, declared=STOP + 1)
+    df = _detector_for_path(monkeypatch, fast).detect(str(synthetic_video[0]), verbose=False, strict=True)
+    assert 0 < df.frame.max() < STOP
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+
+@pytest.mark.parametrize("fast", [True, False])
+@pytest.mark.parametrize(("stop", "declared", "end_frame"), [
+    (STOP, STOP + 2, None),  # two frames missing
+    (STOP, None, STOP),  # one frame of the range missing, but not the last one of the video
+    (0, 1, None),  # nothing could be read
+], ids=["two", "range", "nothing"])
+def test_other_shortfalls_are_reported(fake, synthetic_video, monkeypatch, fast, stop, declared, end_frame):
+    _truncate(monkeypatch, stop, declared)
+    d = _detector_for_path(monkeypatch, fast)
+    with pytest.raises(RuntimeError, match=f"past frame {stop}"):
+        d.detect(str(synthetic_video[0]), end_frame=end_frame, verbose=False, strict=True)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda:0"])
+def test_subclass_with_the_older_run_batched_still_works(fake, monkeypatch, device):
+    class Older(det_mod.Detector):
+        def _run_batched(self, input_video, prepare, *, iou_file=None, video_index=None, video_tot=None,
+                         start_frame=None, end_frame=None, verbose=True, message=None, batch=8, return_df=True):
+            return prepare()([np.full((8, 8, 3), 50, np.uint8)])
+
+    d = Older(model=DetectorModel.YOLO26n, device="cpu")
+    d.device = device
+    monkeypatch.setattr(d, "_ensure_predictor", object)
+    monkeypatch.setattr(d, "_predict_arrays", lambda predictor, im0s, path: ["boxes"] * len(im0s))
+    monkeypatch.setattr(d, "_cuda_stages", lambda predictor, path: Stages(
+        load=len, start=lambda n: n, finish=lambda n: ["boxes"] * n))
+    assert d.detect("v.mp4", verbose=False) == ["boxes"]

@@ -122,7 +122,8 @@ def test_extras_are_declared_and_not_required():
         "anthropic>=0.40",
     }
     required = " ".join(meta["dependencies"])
-    names = ("transformers", "torchreid", "tensorboard", "openai", "anthropic")
+    assert "transformers" in required  # the DINOv2 encoder works without an extra
+    names = ("torchreid", "tensorboard", "openai", "anthropic")
     assert not any(n in required for n in names)
 
 

@@ -6,7 +6,9 @@ Revised by wonstran
 """
 
 import os
+import warnings
 from collections.abc import Callable
+from contextlib import closing
 from enum import Enum
 from pathlib import Path
 from time import time
@@ -17,8 +19,11 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 from ultralytics import RTDETR, YOLO
+from ultralytics.models.rtdetr import RTDETRPredictor
 
 from ..._device import half_allowed, predict_precision_kwargs, resolve_device
+from ..._video import FrameSeeker
+from ._overlap import Batches, Stages, overlapped, sequential
 
 
 class DetectorModel(str, Enum):  # noqa: UP042
@@ -354,6 +359,80 @@ class Detector:
         return Detector._boxes_to_arrays(predictor.postprocess(preds, im, im0s))
 
     @staticmethod
+    def _cuda_stages(predictor, path: str) -> Stages:
+        """Split `_predict_arrays()` into the steps `overlapped()` needs; same results, CUDA only.
+
+        RT-DETR's output is small, so it is copied to the CPU while the GPU works on the next
+        batch, and postprocessed there. Other models need NMS on the GPU, which waits for it, so
+        for them only reading and resizing overlap with the model.
+        """
+
+        def load(frames: list[np.ndarray]):
+            return frames, torch.from_numpy(np.stack(predictor.pre_transform(frames))).pin_memory()
+
+        def infer(images: torch.Tensor):
+            # what Ultralytics' preprocess() does after pre_transform(), with an asynchronous copy
+            im = images.to(predictor.device, non_blocking=True)
+            im = im.permute(0, 3, 1, 2).flip(1).contiguous()
+            im = (im.half() if predictor.model.fp16 else im.float()).div_(255)
+            with torch.inference_mode():
+                return im, predictor.inference(im)
+
+        def postprocess(preds, im: torch.Tensor | None, frames: list[np.ndarray]) -> list[np.ndarray]:
+            predictor.batch = ([path] * len(frames), frames, [""] * len(frames))  # see _predict_arrays()
+            return Detector._boxes_to_arrays(predictor.postprocess(preds, im, frames))
+
+        def start(loaded) -> Callable[[], list[np.ndarray]]:
+            frames, images = loaded
+            im, preds = infer(images)
+            boxes = preds[0] if isinstance(preds, list | tuple) else preds
+            # Six columns: already sorted by the model. Before Ultralytics 8.4.47 postprocess() sorts,
+            # and the CPU would order equal scores differently.
+            if not isinstance(predictor, RTDETRPredictor) or boxes.shape[-1] != 6:
+                arrays = postprocess(preds, im, frames)
+                return lambda: arrays
+            boxes = boxes.to("cpu", non_blocking=True)
+            copied = torch.cuda.Event()
+            copied.record(torch.cuda.current_stream(predictor.device))
+
+            def finish() -> list[np.ndarray]:
+                copied.synchronize()
+                return postprocess(boxes, None, frames)
+
+            return finish
+
+        return Stages(load, start, finish=lambda finish: finish())
+
+    @staticmethod
+    def _if_strict(strict: bool) -> dict[str, bool]:
+        """`strict` as a keyword argument, only if set: subclasses may override a method without it."""
+        return {"strict": True} if strict else {}
+
+    @staticmethod
+    def _open_failed(input_video: str, verbose: bool, strict: bool) -> None:
+        """Report a video that cannot be opened; raise if `strict`."""
+        if strict:
+            msg = f"Cannot open video: {input_video}"
+            raise RuntimeError(msg)
+        if verbose:
+            print(f"Cannot open video: {input_video}")
+
+    @staticmethod
+    def _ended_early(input_video: str, frame: int, tot_frames: int, strict: bool) -> None:
+        """Report a video that cannot be read from `frame` on; raise if `strict`, else warn.
+
+        Only the last declared frame missing is not reported: the declared number is an estimate
+        for some containers, such as MKV, and can be one too high for an intact file.
+        """
+        if 0 < frame == tot_frames - 1:
+            return
+        msg = f"{input_video} could not be read past frame {frame}, but declares {tot_frames} frames."
+        if strict:
+            raise RuntimeError(msg)
+        msg += " The detections end there. The file may be cut off, or declare too many frames."
+        warnings.warn(msg, RuntimeWarning, stacklevel=3)
+
+    @staticmethod
     def _resume_part_file(part: Path) -> int | None:
         """Trim a partial output file for resuming; return the frame to restart from.
 
@@ -399,7 +478,7 @@ class Detector:
     def _run_batched(
         self,
         input_video: str,
-        prepare: Callable[[], Callable[[list[np.ndarray]], list[np.ndarray]]],
+        prepare: Callable[[], Callable[[list[np.ndarray]], list[np.ndarray]] | Stages],
         *,
         iou_file: str | None = None,
         video_index: int | None = None,
@@ -410,11 +489,13 @@ class Detector:
         message: str | None = None,
         batch: int = 8,
         return_df: bool = True,
+        strict: bool = False,
     ) -> pd.DataFrame | None:
         """Frame loop of `detect_fast()`: batched inference, streamed output and resume.
 
         `prepare()` is called once the video is open and returns `infer(frames)`, which
-        maps up to `batch` BGR frames to per-frame `(N, 6)` box arrays. Each batch's rows
+        maps up to `batch` BGR frames to per-frame `(N, 6)` box arrays, or the same work split
+        into `Stages`, which then overlaps with reading (see `overlapped()`). Each batch's rows
         are appended to `<iou_file>.part` as soon as they are computed; the file is renamed
         to `iou_file` only when the whole range is done, so a finished `iou_file` is always
         complete. If `<iou_file>.part` already exists, the run resumes from it (see
@@ -429,8 +510,7 @@ class Detector:
 
         cap = cv2.VideoCapture(input_video)
         if not cap.isOpened():
-            if verbose:
-                print(f"Cannot open video: {input_video}")
+            self._open_failed(input_video, verbose, strict)
             return pd.DataFrame(columns=self.DET_FIELDS) if return_df else None
 
         tot_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -466,48 +546,58 @@ class Detector:
                 desc += f" {message}"
             pbar = tqdm(total=frame_total, desc=desc, unit="frame") if tot_frames > 0 else tqdm(desc=desc, unit="frame")
 
-        chunks: list[pd.DataFrame] = []
-        im0s: list[np.ndarray] = []
-        frame_ids: list[int] = []
-        out = part.open("a") if part is not None else None
-        try:
-            infer = prepare() if frame_total > 0 else None
+        unreadable = None  # the first frame that could not be read, if any
 
-            def flush() -> None:
-                """Detect the buffered frames and write/keep their rows."""
-                if not im0s:
-                    return
-                chunk = self._arrays_to_df(frame_ids, infer(im0s))
-                if len(chunk):
-                    if out is not None:
-                        chunk.to_csv(out, index=False, header=False)
-                        out.flush()
-                    if return_df:
-                        chunks.append(chunk)
-                im0s.clear()
-                frame_ids.clear()
-
-            if frame_total > 0:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
-                while cap.isOpened():
-                    pos_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+        def read_batches() -> Batches:
+            """Yield the numbers and images of up to `batch` frames at a time, then release the video."""
+            nonlocal unreadable
+            try:
+                FrameSeeker(input_video).seek(cap, start_frame)
+                frame_ids, im0s = [], []
+                while (pos_frame := int(cap.get(cv2.CAP_PROP_POS_FRAMES))) <= end_frame:
                     ret, frame = cap.read()
-                    if not ret or pos_frame > end_frame:
+                    if not ret:
+                        unreadable = pos_frame
                         break
-                    im0s.append(frame)
                     frame_ids.append(pos_frame)
+                    im0s.append(frame)
                     if len(im0s) >= batch:
-                        flush()
-                    if pbar is not None:
-                        pbar.update(1)
-                flush()  # trailing partial batch
+                        yield frame_ids, im0s
+                        frame_ids, im0s = [], []
+                if im0s:  # trailing partial batch
+                    yield frame_ids, im0s
+            finally:
+                cap.release()
+
+        chunks: list[pd.DataFrame] = []
+        out = part.open("a") if part is not None else None
+        handed_over = False  # whether read_batches(), which may run in another thread, has the video
+        try:
+            if frame_total > 0:
+                infer = prepare()
+                run = overlapped if isinstance(infer, Stages) else sequential
+                handed_over = True
+                with closing(run(read_batches(), infer)) as detections:
+                    for frame_ids, arrays in detections:
+                        chunk = self._arrays_to_df(frame_ids, arrays)
+                        if len(chunk):
+                            if out is not None:
+                                chunk.to_csv(out, index=False, header=False)
+                                out.flush()
+                            if return_df:
+                                chunks.append(chunk)
+                        if pbar is not None:
+                            pbar.update(len(frame_ids))
         finally:
-            cap.release()
+            if not handed_over:
+                cap.release()
             if pbar is not None:
                 pbar.close()
             if out is not None:
                 out.close()
 
+        if unreadable is not None:
+            self._ended_early(input_video, unreadable, tot_frames, strict)
         if part is not None:
             os.replace(part, iou_file)
         if not return_df:
@@ -573,6 +663,7 @@ class Detector:
         show: bool = False,
         message: str | None = None,
         return_df: bool = True,
+        strict: bool = False,
     ) -> pd.DataFrame | None:
         """Run object detection on a video and return per-frame detections.
 
@@ -604,6 +695,14 @@ class Detector:
             only written to `iou_file` (which is then required) and None is returned; for
             long videos this avoids holding every detection in memory, since the `fast`
             path streams rows to `iou_file` as it goes.
+        strict : bool, optional
+            What to do with a video that ends before its last declared frame, such as a
+            truncated file. By default (False), warn and take the detections up to there as
+            the result. With True, raise `RuntimeError` instead; `iou_file` is not written,
+            and with `self.fast` the frames done so far stay in `<iou_file>.part`. A video that
+            cannot be opened raises too, where False gives an empty result. One missing frame
+            at the very end is ignored, but some intact files declare several frames too many
+            (some MKV files, clips cut without re-encoding); they raise every time.
 
         Returns
         -------
@@ -641,13 +740,13 @@ class Detector:
                 message=message,
                 batch=self.batch,
                 return_df=return_df,
+                **self._if_strict(strict),
             )
 
         # validate path
         cap = cv2.VideoCapture(input_video)
         if not cap.isOpened():
-            if verbose:
-                print(f"Cannot open video: {input_video}")
+            self._open_failed(input_video, verbose, strict)
             return pd.DataFrame(columns=self.DET_FIELDS) if return_df else None
 
         tot_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -681,11 +780,13 @@ class Detector:
 
         results: list[dict] = []
         frame_idx = start_frame
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        FrameSeeker(input_video).seek(cap, frame_idx)
 
         win_name = "Detection (press q/ESC to quit)"
         if show:
             cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
+
+        unreadable = None  # the first frame that could not be read, if any
 
         # optional FPS calc
         t0 = time()
@@ -695,6 +796,8 @@ class Detector:
             pos_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
             ret, frame = cap.read()
             if not ret:
+                if frame_idx <= end_frame:
+                    unreadable = pos_frame
                 break
 
             if end_frame is not None and frame_idx > end_frame:
@@ -765,6 +868,8 @@ class Detector:
         cap.release()
         if verbose and pbar is not None:
             pbar.close()
+        if unreadable is not None:
+            self._ended_early(input_video, unreadable, tot_frames, strict)
 
         if not results:
             empty_df = pd.DataFrame(columns=self.DET_FIELDS)
@@ -795,6 +900,7 @@ class Detector:
         message: str | None = None,
         batch: int | None = None,
         return_df: bool = True,
+        strict: bool = False,
     ) -> pd.DataFrame | None:
         """Like `detect()`, but batches frames through the Ultralytics `AutoBackend` directly.
 
@@ -838,6 +944,14 @@ class Detector:
             Whether to return the detections. Default is True. With False, rows are only
             written to `iou_file` (then required) and None is returned, so memory stays
             flat however long the video is.
+        strict : bool, optional
+            What to do with a video that ends before its last declared frame, such as a
+            truncated file. By default (False), warn and take the detections up to there as
+            the result. With True, raise `RuntimeError` instead; `iou_file` is not written,
+            and the frames done so far stay in `<iou_file>.part`. A video that
+            cannot be opened raises too, where False gives an empty result. One missing frame
+            at the very end is ignored, but some intact files declare several frames too many
+            (some MKV files, clips cut without re-encoding); they raise every time.
 
         Returns
         -------
@@ -848,6 +962,11 @@ class Detector:
 
         Notes
         -----
+        - On CUDA (without `embed`), a thread reads and resizes the next batches while the
+          model runs, so the GPU does not wait for the CPU. The batches and the arithmetic are
+          those of the plain loop that other devices use, and so are the detections. Up to 7
+          batches are in memory at a time, with their full-size frames (about 25 MB each for
+          4K), so lower `batch` if memory is short.
         - No `show=` preview: batching trades per-frame latency for throughput, so a live
           preview does not fit this path. Use `detect()` for that.
         - `batch=1` reproduces `detect()` exactly (verified frame-for-frame, CPU and CUDA,
@@ -881,6 +1000,8 @@ class Detector:
 
         def prepare():
             predictor = self._ensure_predictor()
+            if str(self.device).startswith("cuda") and not self.embed:
+                return self._cuda_stages(predictor, input_video)
             return lambda im0s: self._predict_arrays(predictor, im0s, input_video)
 
         return self._run_batched(
@@ -895,6 +1016,7 @@ class Detector:
             message=message,
             batch=batch,
             return_df=return_df,
+            **self._if_strict(strict),
         )
 
     def _predict_rows(self, image: np.ndarray, frame: int) -> list[dict]:
@@ -999,9 +1121,10 @@ class Detector:
 
         pbar = tqdm(total=len(frames), unit=" frames") if verbose else None
 
+        seeker = FrameSeeker(input_video)
         for pos_frame in frames:
             # move to target frame
-            cap.set(cv2.CAP_PROP_POS_FRAMES, pos_frame)
+            seeker.seek(cap, pos_frame)
             ret, frame = cap.read()
             if not ret:
                 # e.g. frame index out of range
@@ -1026,6 +1149,7 @@ class Detector:
         is_report: bool = True,
         verbose: bool = True,
         message: str | None = None,
+        strict: bool = False,
     ) -> list[str]:
         """Run detection on multiple videos and optionally write per-video output files.
 
@@ -1047,6 +1171,9 @@ class Detector:
         message : str | None, optional
             Optional message shown in each progress bar description.
             Default is None.
+        strict : bool, optional
+            Raise `RuntimeError`, which ends the batch, at a video that cannot be opened or
+            that ends before its last declared frame. Default is False: see `detect()`.
 
         Returns
         -------
@@ -1098,6 +1225,7 @@ class Detector:
                 verbose=verbose,
                 message=message,
                 return_df=iou_file is None,
+                **self._if_strict(strict),
             )
 
             if iou_file is not None:

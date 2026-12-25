@@ -53,8 +53,10 @@ class FrameReader:
         """Open ``path``; raise ``ValueError`` if OpenCV cannot."""
         import cv2
 
+        from .._video import FrameSeeker
+
         self.path = str(path)
-        self._cv2 = cv2
+        self._seeker = FrameSeeker(path)
         self._cap = cv2.VideoCapture(self.path)
         if not self._cap.isOpened():
             self._cap.release()
@@ -88,7 +90,7 @@ class FrameReader:
             if f < 0:
                 raise ValueError(f"frame index must not be negative, got {f}")
             if self._next is None or f < self._next or f - self._next > SEEK_GAP:
-                self._cap.set(self._cv2.CAP_PROP_POS_FRAMES, f)
+                self._seeker.seek(self._cap, f)
                 self._next = f
             while self._next < f:
                 if not self._cap.grab():

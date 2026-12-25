@@ -20,6 +20,10 @@ relative to that directory unless it is absolute.
 
 - **Detector model**: pick a `DetectorModel` member (`YOLO26x` is the default; `n` and `s`
   sizes are faster). `classes=[...]` keeps only the classes you need.
+- **Truncated videos**: a video that ends before its last declared frame gives a warning and the
+  detections up to there. `det.detect(..., strict=True)` raises an error instead. One
+  missing frame at the very end is ignored. Some intact files (some MKV files, clips
+  cut without re-encoding) declare several frames too many and do this too.
 - **Tracking backend**: pass one of `BoTSORTConfig`, `ByteTrackConfig`, `OCSORTConfig`,
   `StrongSORTConfig`, `DeepOCSORTConfig`, `HybridSORTConfig`, `BoostTrackConfig` or
   `SFSORTConfig`. Motion-only backends (ByteTrack, OC-SORT) need no ReID weights.
