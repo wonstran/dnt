@@ -56,7 +56,8 @@ def test_dino_embeddings_are_unit_float32_and_input_dependent(fake_transformers)
     e = enc.encode([RED, BLUE, RED])
     assert e.shape == (3, 8) and e.dtype == np.float32 and enc.dim == 8
     assert np.allclose(np.linalg.norm(e, axis=1), 1.0, atol=1e-5)
-    assert np.array_equal(e[0], e[2]) and not np.allclose(e[0], e[1])
+    # crop 2 is in a batch of its own, and rounding can depend on the batch size
+    assert np.allclose(e[0], e[2], atol=1e-6) and not np.allclose(e[0], e[1])
     assert (enc.name, enc.model_name) == ("dino", "facebook/dinov2-small")
     assert len(enc.weights_sha) == 64
     assert fake_transformers["source"] == "facebook/dinov2-small"

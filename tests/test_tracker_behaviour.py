@@ -103,6 +103,12 @@ PROBES = [
 _cache: dict[tuple, pd.DataFrame] = {}
 
 
+@pytest.fixture(autouse=True)
+def _track_as_outside_ci(monkeypatch):
+    """BoxMOT's StrongSORT ignores ``n_init`` when GITHUB_ACTIONS is "true"; test what users get."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
 @pytest.fixture(scope="module")
 def dets_files(synthetic_video, stub_dets, tmp_path_factory):
     video, truth = synthetic_video
