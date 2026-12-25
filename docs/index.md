@@ -1,6 +1,6 @@
 # dnt API Manual
 
-**Version 0.3.4.2** — see the [changelog](changelog.md).
+**Version 0.3.5** — see the [changelog](changelog.md).
 
 `dnt` (Detection and Tracking) turns roadside and intersection video into clean road-user
 tracks: it detects objects, tracks them across frames, refines and re-classifies the tracks,

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.5 — 2026-12-24
 
 ### Changed
 - `Detector.detect_fast()` (and so `detect()` and `detect_batch()` by default) is faster on CUDA:

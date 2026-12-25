@@ -3,4 +3,4 @@
 This package provides detection and tracking functionality.
 """
 
-__version__ = "0.3.4.2"
+__version__ = "0.3.5"
