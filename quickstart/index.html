@@ -1883,6 +1883,10 @@ relative to that directory unless it is absolute.</p>
 <ul>
 <li><strong>Detector model</strong>: pick a <code>DetectorModel</code> member (<code>YOLO26x</code> is the default; <code>n</code> and <code>s</code>
   sizes are faster). <code>classes=[...]</code> keeps only the classes you need.</li>
+<li><strong>Truncated videos</strong>: a video that ends before its last declared frame gives a warning and the
+  detections up to there. <code>det.detect(..., strict=True)</code> raises an error instead. One
+  missing frame at the very end is ignored. Some intact files (some MKV files, clips
+  cut without re-encoding) declare several frames too many and do this too.</li>
 <li><strong>Tracking backend</strong>: pass one of <code>BoTSORTConfig</code>, <code>ByteTrackConfig</code>, <code>OCSORTConfig</code>,
   <code>StrongSORTConfig</code>, <code>DeepOCSORTConfig</code>, <code>HybridSORTConfig</code>, <code>BoostTrackConfig</code> or
   <code>SFSORTConfig</code>. Motion-only backends (ByteTrack, OC-SORT) need no ReID weights.</li>
