@@ -2722,8 +2722,7 @@ using either OpenCV or FFmpeg as the backend.</p>
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">223</span>
-<span class="normal">224</span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">224</span>
 <span class="normal">225</span>
 <span class="normal">226</span>
 <span class="normal">227</span>
@@ -2789,7 +2788,8 @@ using either OpenCV or FFmpeg as the backend.</p>
 <span class="normal">287</span>
 <span class="normal">288</span>
 <span class="normal">289</span>
-<span class="normal">290</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+<span class="normal">290</span>
+<span class="normal">291</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="n">LabelMethod</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">LabelMethod</span><span class="o">.</span><span class="n">OPENCV</span><span class="p">,</span>
     <span class="n">encoder</span><span class="p">:</span> <span class="n">Encoder</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Encoder</span><span class="o">.</span><span class="n">LIBX264</span><span class="p">,</span>
@@ -3036,8 +3036,7 @@ or unsupported geometry).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">411</span>
-<span class="normal">412</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">412</span>
 <span class="normal">413</span>
 <span class="normal">414</span>
 <span class="normal">415</span>
@@ -3226,7 +3225,8 @@ or unsupported geometry).</p>
 <span class="normal">598</span>
 <span class="normal">599</span>
 <span class="normal">600</span>
-<span class="normal">601</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_shapes</span><span class="p">(</span>
+<span class="normal">601</span>
+<span class="normal">602</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_shapes</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">draw_file</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">output_file</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
@@ -3644,8 +3644,7 @@ or unsupported geometry).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">624</span>
-<span class="normal">625</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">625</span>
 <span class="normal">626</span>
 <span class="normal">627</span>
 <span class="normal">628</span>
@@ -3869,7 +3868,8 @@ or unsupported geometry).</p>
 <span class="normal">846</span>
 <span class="normal">847</span>
 <span class="normal">848</span>
-<span class="normal">849</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw</span><span class="p">(</span>
+<span class="normal">849</span>
+<span class="normal">850</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">output_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -4030,7 +4030,7 @@ or unsupported geometry).</p>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">pbar</span><span class="o">.</span><span class="n">set_description_str</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Labeling </span><span class="si">{</span><span class="n">input_video</span><span class="si">}</span><span class="s2"> "</span><span class="p">)</span>
 
-    <span class="n">cap</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">,</span> <span class="n">start_frame</span><span class="p">)</span>
+    <span class="n">FrameSeeker</span><span class="p">(</span><span class="n">input_video</span><span class="p">)</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">start_frame</span><span class="p">)</span>
     <span class="k">while</span> <span class="n">cap</span><span class="o">.</span><span class="n">isOpened</span><span class="p">():</span>
         <span class="n">pos_frame</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">))</span>
         <span class="n">ret</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
@@ -4539,8 +4539,7 @@ the expected dict format.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 851</span>
-<span class="normal"> 852</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 852</span>
 <span class="normal"> 853</span>
 <span class="normal"> 854</span>
 <span class="normal"> 855</span>
@@ -4707,7 +4706,8 @@ the expected dict format.</p>
 <span class="normal">1016</span>
 <span class="normal">1017</span>
 <span class="normal">1018</span>
-<span class="normal">1019</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_track_clips</span><span class="p">(</span>
+<span class="normal">1019</span>
+<span class="normal">1020</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_track_clips</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">output_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -5305,8 +5305,7 @@ to show <code>input_video</code>. Ignored when <code>compress_message</code> is 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1024</span>
-<span class="normal">1025</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1025</span>
 <span class="normal">1026</span>
 <span class="normal">1027</span>
 <span class="normal">1028</span>
@@ -5494,7 +5493,8 @@ to show <code>input_video</code>. Ignored when <code>compress_message</code> is 
 <span class="normal">1210</span>
 <span class="normal">1211</span>
 <span class="normal">1212</span>
-<span class="normal">1213</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_tracks</span><span class="p">(</span>
+<span class="normal">1213</span>
+<span class="normal">1214</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_tracks</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">output_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -6043,8 +6043,7 @@ the expected dict format.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1215</span>
-<span class="normal">1216</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1216</span>
 <span class="normal">1217</span>
 <span class="normal">1218</span>
 <span class="normal">1219</span>
@@ -6182,7 +6181,8 @@ the expected dict format.</p>
 <span class="normal">1351</span>
 <span class="normal">1352</span>
 <span class="normal">1353</span>
-<span class="normal">1354</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_dets</span><span class="p">(</span>
+<span class="normal">1354</span>
+<span class="normal">1355</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_dets</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">output_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -6491,8 +6491,7 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1356</span>
-<span class="normal">1357</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1357</span>
 <span class="normal">1358</span>
 <span class="normal">1359</span>
 <span class="normal">1360</span>
@@ -6722,7 +6721,8 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 <span class="normal">1584</span>
 <span class="normal">1585</span>
 <span class="normal">1586</span>
-<span class="normal">1587</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clip</span><span class="p">(</span>
+<span class="normal">1587</span>
+<span class="normal">1588</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clip</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">output_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -6923,7 +6923,7 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">pbar</span><span class="o">.</span><span class="n">set_description_str</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Cutting </span><span class="si">{</span><span class="n">input_video</span><span class="si">}</span><span class="s2"> "</span><span class="p">)</span>
 
-    <span class="n">cap</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">,</span> <span class="n">start_frame</span><span class="p">)</span>
+    <span class="n">FrameSeeker</span><span class="p">(</span><span class="n">input_video</span><span class="p">)</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">start_frame</span><span class="p">)</span>
     <span class="k">while</span> <span class="n">cap</span><span class="o">.</span><span class="n">isOpened</span><span class="p">():</span>
         <span class="n">pos_frame</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">))</span>
         <span class="n">ret</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
@@ -7113,8 +7113,7 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1589</span>
-<span class="normal">1590</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1590</span>
 <span class="normal">1591</span>
 <span class="normal">1592</span>
 <span class="normal">1593</span>
@@ -7177,7 +7176,8 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 <span class="normal">1650</span>
 <span class="normal">1651</span>
 <span class="normal">1652</span>
-<span class="normal">1653</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clip_by_time</span><span class="p">(</span>
+<span class="normal">1653</span>
+<span class="normal">1654</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clip_by_time</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">output_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -7377,8 +7377,7 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1655</span>
-<span class="normal">1656</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1656</span>
 <span class="normal">1657</span>
 <span class="normal">1658</span>
 <span class="normal">1659</span>
@@ -7424,7 +7423,9 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 <span class="normal">1699</span>
 <span class="normal">1700</span>
 <span class="normal">1701</span>
-<span class="normal">1702</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@staticmethod</span>
+<span class="normal">1702</span>
+<span class="normal">1703</span>
+<span class="normal">1704</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@staticmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">export_frames</span><span class="p">(</span><span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">frames</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">output_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Extract specific frames from video.</span>
 
@@ -7452,8 +7453,9 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
     <span class="n">pbar</span> <span class="o">=</span> <span class="n">tqdm</span><span class="p">(</span><span class="n">total</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">frames</span><span class="p">),</span> <span class="n">unit</span><span class="o">=</span><span class="s2">" frames"</span><span class="p">)</span>
     <span class="n">pbar</span><span class="o">.</span><span class="n">set_description_str</span><span class="p">(</span><span class="s2">"Extracting frame"</span><span class="p">)</span>
 
+    <span class="n">seeker</span> <span class="o">=</span> <span class="n">FrameSeeker</span><span class="p">(</span><span class="n">input_video</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">frames</span><span class="p">:</span>
-        <span class="n">cap</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
+        <span class="n">seeker</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
         <span class="n">ret</span><span class="p">,</span> <span class="n">frame_read</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
 
         <span class="k">if</span> <span class="n">prefix</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -7651,9 +7653,7 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1704</span>
-<span class="normal">1705</span>
-<span class="normal">1706</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1706</span>
 <span class="normal">1707</span>
 <span class="normal">1708</span>
 <span class="normal">1709</span>
@@ -7730,7 +7730,10 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 <span class="normal">1780</span>
 <span class="normal">1781</span>
 <span class="normal">1782</span>
-<span class="normal">1783</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@staticmethod</span>
+<span class="normal">1783</span>
+<span class="normal">1784</span>
+<span class="normal">1785</span>
+<span class="normal">1786</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@staticmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">export_track_frames</span><span class="p">(</span>
     <span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">tracks</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
@@ -7775,13 +7778,14 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
         <span class="k">raise</span> <span class="ne">OSError</span><span class="p">(</span><span class="s2">"Couldn't open webcam or video"</span><span class="p">)</span>
 
     <span class="n">pbar</span> <span class="o">=</span> <span class="n">tqdm</span><span class="p">(</span><span class="n">total</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">ids</span><span class="p">),</span> <span class="n">unit</span><span class="o">=</span><span class="s2">" frame"</span><span class="p">)</span>
+    <span class="n">seeker</span> <span class="o">=</span> <span class="n">FrameSeeker</span><span class="p">(</span><span class="n">input_video</span><span class="p">)</span>
     <span class="k">for</span> <span class="nb">id</span> <span class="ow">in</span> <span class="n">ids</span><span class="p">:</span>
         <span class="n">pbar</span><span class="o">.</span><span class="n">set_description_str</span><span class="p">(</span><span class="s2">"Extracting track: "</span> <span class="o">+</span> <span class="nb">str</span><span class="p">(</span><span class="nb">id</span><span class="p">))</span>
         <span class="n">selected</span> <span class="o">=</span> <span class="n">tracks</span><span class="p">[</span><span class="n">tracks</span><span class="p">[</span><span class="s2">"track"</span><span class="p">]</span> <span class="o">==</span> <span class="nb">id</span><span class="p">]</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">selected</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">track</span> <span class="ow">in</span> <span class="n">selected</span><span class="o">.</span><span class="n">iterrows</span><span class="p">():</span>
                 <span class="n">frame</span> <span class="o">=</span> <span class="n">track</span><span class="p">[</span><span class="s2">"frame"</span><span class="p">]</span>
-                <span class="n">cap</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
+                <span class="n">seeker</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
                 <span class="n">ret</span><span class="p">,</span> <span class="n">img</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
 
                 <span class="k">if</span> <span class="n">ret</span><span class="p">:</span>
@@ -7931,10 +7935,7 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/dnt/label/labeler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1785</span>
-<span class="normal">1786</span>
-<span class="normal">1787</span>
-<span class="normal">1788</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1788</span>
 <span class="normal">1789</span>
 <span class="normal">1790</span>
 <span class="normal">1791</span>
@@ -7960,7 +7961,10 @@ Supported: 'opencv', 'ffmpeg', 'chrome_safe'.</p>
 <span class="normal">1811</span>
 <span class="normal">1812</span>
 <span class="normal">1813</span>
-<span class="normal">1814</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@staticmethod</span>
+<span class="normal">1814</span>
+<span class="normal">1815</span>
+<span class="normal">1816</span>
+<span class="normal">1817</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@staticmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">time2frame</span><span class="p">(</span><span class="n">input_video</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">time</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Convert time in seconds to frame number.</span>
 
