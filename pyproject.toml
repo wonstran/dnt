@@ -47,6 +47,16 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov", "ruff", "build"]
 docs = ["mkdocs-material", "mkdocstrings[python]", "mkdocs-with-pdf", "qrcode"]
+# TensorRT engines (Detector.export_engine). Keep the ultralytics minimum equal to MIN_ULTRALYTICS in
+# dnt/detect/yolo/_engine.py. RT-DETR in FP16 is right with TensorRT 10.12 and wrong with 10.16; check
+# it before raising the pin. The cu12 package also works with a CUDA 13 build of torch.
+trt = [
+  "tensorrt-cu12==10.12.0.36; sys_platform != 'darwin'",
+  "ultralytics>=8.4.168,<9",
+  "onnx>=1.12,<2",
+  "onnxslim>=0.1.82",
+  "onnxruntime-gpu; sys_platform != 'darwin'",
+]
 refine-dino = ["transformers>=4.40"]
 refine-reid = ["torchreid", "tensorboard"]
 refine-vlm = ["openai>=1.40", "anthropic>=0.40"]

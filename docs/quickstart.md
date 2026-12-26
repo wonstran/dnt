@@ -16,6 +16,43 @@ tracks = tracker.track("cam1_det.txt", "cam1_track.txt", video_file="cam1.mp4")
 Weights download on first use into `src/dnt/detect/yolo/models/`. A custom `weights=` path is
 relative to that directory unless it is absolute.
 
+### Faster detection with TensorRT
+
+On an NVIDIA GPU, use `device="tensorrt"`:
+
+```python
+det = Detector(model=DetectorModel.YOLO26x, device="tensorrt", batch=8)
+det.detect("cam1.mp4", iou_file="cam1_det.txt")
+```
+
+The first time, this converts the weights to a TensorRT engine for this `batch` and `imgsz`, next to the
+weights (`yolo26x-fp16-640-b8.engine`). Later it uses that engine. To choose the precision or a dynamic
+engine, make it with `export_engine()` and pass the file as `weights`:
+
+```python
+engine = Detector(model=DetectorModel.YOLO26x).export_engine(half=False)
+det = Detector(weights=engine, conf=0.25)
+```
+
+This needs TensorRT 10.12, which `pip install "dnt[trt]"` or the `requirements.txt` of a checkout
+installs. Building an engine takes about 5 to 15 minutes. If another TensorRT is installed, such as
+`tensorrt-cu13`, uninstall it with its `-libs` and `-bindings` packages first: they use the same folders.
+
+- An engine works only with the GPU model and the TensorRT version it was built with. After changing
+  either, `device="tensorrt"` and `export_engine()` build it again.
+- Precision, image size and the largest batch are fixed when you export. `Detector` takes them from
+  the engine, and raises an error for an `imgsz` or `batch` that does not fit. `half` has no effect.
+  `conf`, `nms` and `classes` work as usual.
+- `export_engine()` compares each new engine with its weights on two photos and does not keep one that
+  finds other objects.
+- Engines run in FP16 by default. **RT-DETR in FP16 depends on the TensorRT version**: with 10.12 its
+  boxes match those of the weights, with 10.16 they are wrong. With 10.13 or newer, RT-DETR is
+  therefore exported in FP32, and `Detector` warns when it loads an RT-DETR engine in FP16.
+- `dynamic=True` makes an engine that also takes other image sizes, but needs more GPU memory.
+- `detect_frames()`, `detect_image()` and `ReClass` run one frame at a time. Use an engine
+  with `batch=1` for them: a larger static engine does the work of a full batch every time.
+- Confidences and boxes differ slightly from those of the `.pt` weights.
+
 ### Choosing methods
 
 - **Detector model**: pick a `DetectorModel` member (`YOLO26x` is the default; `n` and `s`

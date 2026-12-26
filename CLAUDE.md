@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A virtualenv lives at `.venv/`. Run `source .venv/bin/activate` first.
 
 ```bash
-pip install -r requirements.txt   # deps (requirements.txt is just `-e .[dev]`)
+pip install -r requirements.txt   # deps (requirements.txt is just `-e .[dev,trt]`; trt = TensorRT 10.12, ~3 GB)
 pip install -e .                  # editable install of src/dnt
 python -m build                   # sdist + wheel into dist/ (setuptools backend)
 ruff check src tests tools        # lint, as CI runs it (rules: E,F,I,UP,B,SIM,RUF,D; line-length 100;
@@ -59,5 +59,5 @@ removed, along with the top-level module names (`detector`, `shared`, `filter`, 
 ### Conventions
 
 - Docstrings are numpy-style. mkdocstrings renders them into the API manual, and ruff's `D` rules enforce them. `docs/api/*.md` pages just point mkdocstrings at modules, so a new public module needs a page there and an entry in `mkdocs.yml` `nav`.
-- In `Detector`, `device="auto"` resolves in the order cuda → xpu → mps → cpu.
+- In `Detector`, `device="auto"` resolves in the order cuda → xpu → mps → cpu. `device="tensorrt"` runs on cuda with an engine, which `export_engine()` builds if none works.
 - `build/`, `dist/`, `site/`, and `.venv/` are build outputs. Don't edit them by hand. Note that `site/` is committed.

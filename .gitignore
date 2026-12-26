@@ -4,6 +4,8 @@
 __pycache__/
 **/__pycache__/
 src/dnt/detect/yolo/models/*.pt
+src/dnt/detect/yolo/models/*.engine
+src/dnt/detect/yolo/models/*.onnx
 src/dnt/detect/yolo/models/*.pt
 
 # Python cache
