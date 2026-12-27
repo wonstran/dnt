@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### New
+- `Detector(device="tensorrt")` detects with TensorRT on an NVIDIA GPU. It uses the engine for the model,
+  `batch` and `imgsz`, and makes it from the `.pt` weights if there is none that works here.
+- `Detector` runs TensorRT engines. `Detector.export_engine(batch=, imgsz=, half=, dynamic=)`
+  makes one from the `.pt` weights, named after its settings (`yolo26x-fp16-640-b8.engine`), and
+  `Detector(weights=...)` loads it. An existing engine is used again unless the weights are newer, it was
+  built for another GPU model or TensorRT version, or `is_overwrite=True`. Needs
+  `pip install "dnt[trt]"` (TensorRT 10.12). Each new engine is compared with its weights, and not
+  kept if it finds other objects.
+- Engines run in FP16 by default. RT-DETR in FP16 is right with TensorRT 10.12 and wrong with 10.16, so
+  with 10.13 or newer it is exported in FP32, and `Detector` warns when it loads an RT-DETR engine
+  in FP16.
+- Measured on an RTX 5070 Ti with a 720p clip, `batch=8`, against the `.pt` weights with `half=True`:
+  RT-DETR-x 113 to 282 fps in FP16 (TensorRT 10.12) and to 147 fps in FP32 (10.16); YOLO26x 118 to
+  207 fps in FP16 (10.16).
+
+### Changed
+- `Detector` checks a `.engine` file when it loads it. The model family, `batch`, `imgsz` and `half`
+  come from the engine. A `batch` or `imgsz` it was not exported for, `embed`, or a device other than
+  CUDA raises `ValueError`; before, `imgsz`, `embed` and `device` were ignored.
+- `requirements.txt` also installs TensorRT 10.12 (the `trt` extra), about 3 GB.
+- The defaults of `Detector`'s `imgsz` and `batch` are now `None`, which means the engine's values,
+  or 640 and 8 as before.
+
 ## 0.3.5 — 2026-12-24
 
 ### Changed

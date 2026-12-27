@@ -20,3 +20,16 @@ def test_metadata_constraints():
     assert "ultralytics>=8.4.14,<9" in deps
     assert not any(d.startswith(("opencv-contrib-python", "faiss", "torchaudio", "thop")) for d in deps)
     assert PROJECT["license"] == "MIT"
+
+
+def test_trt_extra_matches_what_engines_need():
+    from dnt.detect.yolo._engine import MIN_ULTRALYTICS
+
+    extra = PROJECT["optional-dependencies"]["trt"]
+    assert f"ultralytics>={MIN_ULTRALYTICS},<9" in extra
+    # RT-DETR in FP16 is wrong with 10.16. There are no packages for macOS.
+    assert "tensorrt-cu12==10.12.0.36; sys_platform != 'darwin'" in extra
+
+
+def test_requirements_install_tensorrt():
+    assert (ROOT / "requirements.txt").read_text().split() == ["-e", ".[dev,trt]"]

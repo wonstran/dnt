@@ -6,6 +6,8 @@ Revised by wonstran
 """
 
 import os
+import shutil
+import tempfile
 import warnings
 from collections.abc import Callable
 from contextlib import closing
@@ -23,6 +25,17 @@ from ultralytics.models.rtdetr import RTDETRPredictor
 
 from ..._device import half_allowed, predict_precision_kwargs, resolve_device
 from ..._video import FrameSeeker
+from ._engine import (
+    EngineInfo,
+    compare_boxes,
+    engine_runs,
+    fp16_rtdetr_works,
+    is_engine,
+    read_engine_info,
+    require_cuda,
+    require_tensorrt,
+    warn_fp16_rtdetr,
+)
 from ._overlap import Batches, Stages, overlapped, sequential
 
 
@@ -114,7 +127,8 @@ class Detector:
         its stem (`"yolo26x"`), or its enum name (`"YOLO26x"`).
         Default is `DetectorModel.YOLO26x`.
     weights : str, optional
-        Optional custom model weights to load. If relative, path is resolved
+        Optional custom model weights to load: a `.pt` file, or a TensorRT `.engine` file
+        made by `export_engine()` (see Notes). If relative, path is resolved
         under `<module_dir>/models/`.
         Default is None.
     conf : float, optional
@@ -132,7 +146,8 @@ class Detector:
         GPU (CUDA). Default is `False`.
     imgsz : int, optional
         Inference image size (longest side, pixels), forwarded to Ultralytics
-        `model.predict(imgsz=...)`. Default is `640`, Ultralytics' own default.
+        `model.predict(imgsz=...)`. Default is `640`, Ultralytics' own default, or the
+        size a TensorRT engine was exported for.
     classes : list of int, optional
         Restrict detection to these class indices, forwarded to Ultralytics
         `model.predict(classes=...)`. Default is `None` (all classes), Ultralytics'
@@ -159,7 +174,7 @@ class Detector:
     batch : int, optional
         Frames per forward pass, used when `fast` is True: by `detect()`'s redirect, and
         as the default for direct `detect_fast()` calls that don't pass their own
-        `batch=`. Default is `8`.
+        `batch=`. Default is `8`, or the batch a TensorRT engine was exported for.
 
     Notes
     -----
@@ -167,6 +182,10 @@ class Detector:
       `<module_dir>/models/` when using the built-in weight names.
     - Returned detection tables typically contain the columns:
       `frame, res, x, y, w, h, conf, class`.
+    - A TensorRT engine has its precision, batch and (unless dynamic) image size built in:
+      `half` is ignored and set to the engine's, a larger `batch` or another `imgsz` raises
+      `ValueError`, as do `embed` and a device other than CUDA. `conf`, `nms`, `max_det`,
+      `classes` and `agnostic_nms` work as usual. `model` is ignored.
 
     """  # noqa: D205
 
@@ -183,14 +202,14 @@ class Detector:
         max_det: int = 300,
         device: str = "auto",
         half: bool = False,
-        imgsz: int = 640,
+        imgsz: int | None = None,
         classes: list[int] | None = None,
         class_names: list[str] | None = None,
         rect: bool = False,
         agnostic_nms: bool = False,
         embed: list[int] | None = None,
         fast: bool = True,
-        batch: int = 8,
+        batch: int | None = None,
     ):
         """Initialize a Detector for Ultralytics YOLO/RT-DETR models.
 
@@ -201,7 +220,7 @@ class Detector:
             file name (`"yolo26x.pt"`), its stem (`"yolo26x"`), or its enum name
             (`"YOLO26x"`). Default is "yolo26x".
         weights : str, optional
-            Customized model weights to load.
+            Customized model weights to load: a `.pt` file or a TensorRT `.engine` file.
             Default is None, which means using the built-in weights in `model` choice.
         conf : float, optional
             Confidence threshold. Default is 0.25.
@@ -210,13 +229,17 @@ class Detector:
         max_det : int, optional
             Maximum detections per frame.
             Default is 300. In crowded scenes, you may want to increase this.
-        device : {"auto", "cuda", "xpu", "cpu", "mps"}, optional
-            Inference device. Default is "auto".
+        device : {"auto", "cuda", "xpu", "cpu", "mps", "tensorrt"}, optional
+            Inference device. Default is "auto". "tensorrt" (or "tensorrt:N" for GPU N) runs a
+            TensorRT engine on an NVIDIA GPU. The engine is made from the weights, for this
+            `batch` and `imgsz`, if there is none that works here; that takes about 5 to 15
+            minutes, once. See `export_engine()`. Raises `ValueError` without a CUDA GPU.
         half : bool, optional
-            Whether to use half precision (GPU only). Default is False.
+            Whether to use half precision (GPU only). Default is False. A TensorRT engine has
+            its own precision, so this has no effect on it.
         imgsz : int, optional
             Inference image size, as passed to Ultralytics `model.predict()`.
-            Default is 640 (Ultralytics' own default).
+            Default is 640 (Ultralytics' own default), or the size of a TensorRT engine.
         classes : list of int, optional
             Class indices to restrict detection to, as passed to Ultralytics
             `model.predict()`. Default is None, i.e. all classes (Ultralytics' own
@@ -241,36 +264,11 @@ class Detector:
             `detector.fast = False` after construction (or per instance here) to keep
             `detect()` on the traditional per-frame pipeline.
         batch : int, optional
-            Default frames per forward pass when `fast` is True. Default is 8.
+            Default frames per forward pass when `fast` is True. Default is 8, or the
+            batch of a TensorRT engine.
 
         """
         model = _coerce_model(model)
-
-        # Load model
-        cwd = Path(__file__).parent.absolute()
-        model_dir = cwd / "models"
-        if not model_dir.exists():
-            os.makedirs(model_dir)
-
-        if weights:
-            model_path = Path(weights) if os.path.isabs(weights) else model_dir / weights
-        else:
-            model_path = model_dir / f"{model.value}"
-
-        # actually load model
-        if ("yolo" in str(weights).lower()) or (model in YOLO_MODELS):
-            self.model = YOLO(str(model_path))
-        elif ("rtdetr" in str(weights).lower()) or (model in RTDETR_MODELS):
-            self.model = RTDETR(str(model_path))
-        else:
-            raise ValueError(
-                f"Cannot infer model family from model={model} and weights={weights!r}. "
-                "Use a known DetectorModel or provide weights containing 'yolo' or 'rtdetr'."
-            )
-        self.conf = conf
-        self.nms = nms
-        self.max_det = max_det
-        self.imgsz = imgsz
         if class_names:
             # deferred: dnt.shared imports dnt.detect (Synchronizer), so importing at module level would cycle
             from ...shared.util import load_class_dict
@@ -285,18 +283,208 @@ class Detector:
                 ) from e
             classes = sorted({*(classes or []), *resolved})
         self.classes = classes
+        self.embed = embed
+
+        # Load model
+        cwd = Path(__file__).parent.absolute()
+        model_dir = cwd / "models"
+        if not model_dir.exists():
+            os.makedirs(model_dir)
+
+        if weights:
+            model_path = Path(weights) if os.path.isabs(weights) else model_dir / weights
+        else:
+            model_path = model_dir / f"{model.value}"
+
+        requested = str(device).lower().strip()
+        use_tensorrt = requested.split(":", maxsplit=1)[0] == "tensorrt"
+        self.device = resolve_device(requested.replace("tensorrt", "cuda") if use_tensorrt else device)
+        self._weights_path = model_path
+        self._engine: EngineInfo | None = None
+        if use_tensorrt or is_engine(model_path):
+            require_tensorrt()
+            require_cuda(self.device)
+            self._reject_embed()
+
+        # actually load model
+        if is_engine(model_path):
+            self._load_engine(model_path)
+        elif ("yolo" in str(weights).lower()) or (model in YOLO_MODELS):
+            self.model = YOLO(str(model_path))
+        elif ("rtdetr" in str(weights).lower()) or (model in RTDETR_MODELS):
+            self.model = RTDETR(str(model_path))
+        else:
+            raise ValueError(
+                f"Cannot infer model family from model={model} and weights={weights!r}. "
+                "Use a known DetectorModel or provide weights containing 'yolo' or 'rtdetr'."
+            )
+        if use_tensorrt and self._engine is None:
+            engine = self.export_engine(batch=8 if batch is None else batch, imgsz=imgsz or 640)
+            self._load_engine(Path(engine))
+        self.conf = conf
+        self.nms = nms
+        self.max_det = max_det
+        self.imgsz = imgsz or (self._engine.imgsz if self._engine else 640)
         self.rect = rect
         self.agnostic_nms = agnostic_nms
-        self.embed = embed
         self.fast = fast
-        self.batch = batch
+        self.batch = (self._engine.batch if self._engine else 8) if batch is None else batch
+        self._check_engine_settings(self.batch)
 
-        self.device = resolve_device(device)
-        # half precision only makes sense on CUDA (any index)
-        self.half = half_allowed(self.device, half)
+        # half precision only makes sense on CUDA (any index); an engine has its own precision
+        self.half = half_allowed(self.device, self._engine.half if self._engine else half)
         # translates to quantize= on Ultralytics versions that deprecated half= (avoids a
         # per-frame deprecation warning); falls back to half= on older versions
         self._precision_kwargs = predict_precision_kwargs(self.half)
+
+    def _load_engine(self, path: Path) -> None:
+        """Make the TensorRT engine at `path` the model of this detector."""
+        self._engine = read_engine_info(path)
+        warn_fp16_rtdetr(self._engine)
+        self._weights_path = path
+        self.model = (RTDETR if self._engine.rtdetr else YOLO)(str(path))
+
+    def _reject_embed(self) -> None:
+        """Raise ValueError if `embed` is set, which TensorRT engines do not have."""
+        if self.embed:
+            msg = "embed is not available with a TensorRT engine; use the .pt weights."
+            raise ValueError(msg)
+
+    def _check_engine_settings(self, batch: int) -> None:
+        """Raise ValueError if the loaded model is a TensorRT engine that cannot do what is asked."""
+        engine = self._engine
+        if engine is None:
+            return
+        if batch > engine.batch:
+            msg = f"batch={batch}, but {self._weights_path.name} was exported for at most {engine.batch}."
+            raise ValueError(msg)
+        if self.imgsz != engine.imgsz and not engine.dynamic:
+            msg = f"imgsz={self.imgsz}, but {self._weights_path.name} was exported for {engine.imgsz}."
+            raise ValueError(msg)
+        self._reject_embed()
+
+    def export_engine(
+        self,
+        batch: int | None = None,
+        imgsz: int | None = None,
+        half: bool | None = None,
+        dynamic: bool = False,
+        is_overwrite: bool = False,
+    ) -> str:
+        """Export the weights as a TensorRT engine, for faster detection on this GPU.
+
+        Load the result with `Detector(weights=...)`. `Detector(device="tensorrt")` does both
+        steps with the default settings. Needs an NVIDIA GPU and `pip install "dnt[trt]"`.
+        Building takes about 5 to 15 minutes with TensorRT 10.12, depending on the model and
+        the computer.
+
+        Parameters
+        ----------
+        batch : int, optional
+            Frames per forward pass. The engine takes fewer, but a static one is then no
+            faster than for a full batch, so use `batch=1` for `detect_frames()`,
+            `detect_image()` and `fast=False`, which run one frame at a time.
+            Default is None: `self.batch`.
+        imgsz : int, optional
+            Image size, a multiple of 32. Default is None: `self.imgsz`.
+        half : bool, optional
+            Whether the engine runs in FP16 (True) or FP32 (False). Default is None: FP16,
+            except for RT-DETR with TensorRT 10.13 or newer, because its boxes are wrong in
+            FP16 with 10.16. Does not depend on `self.half`.
+        dynamic : bool, optional
+            Whether the engine also takes other image sizes, up to twice `imgsz`, and `rect`.
+            It needs more GPU memory. Default is False.
+        is_overwrite : bool, optional
+            Whether to build the engine again if it exists. Default is False: it is built
+            again only if the weights are newer, or if it does not run here because it was
+            built with another GPU model or TensorRT version.
+
+        Returns
+        -------
+        str
+            Path of the engine. It is next to the weights and named after them and the
+            settings, such as `yolo26x-fp16-640-b8.engine`.
+
+        Raises
+        ------
+        ValueError
+            If the device is not CUDA, a setting is not valid, or this detector already
+            runs an engine.
+        RuntimeError
+            If the engine finds other objects than the weights do in two test photos. It is
+            not kept.
+        ImportError
+            If TensorRT is not installed, or Ultralytics is too old for it.
+
+        """
+        if self._engine:
+            msg = f"{self._weights_path.name} is already an engine. Export from the .pt weights."
+            raise ValueError(msg)
+        batch = self.batch if batch is None else batch
+        imgsz = self.imgsz if imgsz is None else imgsz
+        if batch < 1:
+            msg = "batch must be >= 1."
+            raise ValueError(msg)
+        if imgsz < 32 or imgsz % 32:
+            msg = f"imgsz must be a multiple of 32, got {imgsz}."
+            raise ValueError(msg)
+        require_cuda(self.device)
+        require_tensorrt()
+        if half is None:
+            half = not isinstance(self.model, RTDETR) or fp16_rtdetr_works()
+
+        weights = self._weights_path
+        name = f"{weights.stem}-{'fp16' if half else 'fp32'}-{imgsz}-b{batch}{'-dynamic' if dynamic else ''}"
+        engine = weights.with_name(f"{name}.engine")
+        if (
+            not is_overwrite
+            and engine.exists()
+            and engine.stat().st_mtime >= weights.stat().st_mtime
+            and engine_runs(engine, self.device)
+        ):
+            return str(engine)
+        print(f"Building {engine}. This takes several minutes, once.")
+
+        # Ultralytics writes to <weights>.onnx and <weights>.engine whatever the settings are, so
+        # export a copy in a folder of its own. That also keeps an unfinished engine out of the way.
+        with tempfile.TemporaryDirectory(prefix=".export-", dir=weights.parent) as folder:
+            copy = Path(folder) / weights.name
+            shutil.copyfile(weights, copy)
+            built = type(self.model)(str(copy)).export(
+                format="engine",
+                batch=batch,
+                imgsz=imgsz,
+                dynamic=dynamic,
+                device=self.device,
+                **predict_precision_kwargs(half),
+            )
+            self._check_export(copy, built, engine.name, imgsz)
+            os.replace(built, engine)
+        return str(engine)
+
+    def _check_export(self, weights: Path, built: str, name: str, imgsz: int) -> None:
+        """Raise RuntimeError if the engine `built` finds other objects than its `weights`.
+
+        An engine can run without an error and still give wrong boxes: RT-DETR in FP16 does with
+        some TensorRT versions.
+        """
+
+        def finder(path):
+            model = type(self.model)(str(path))
+            return lambda photo: model.predict(
+                photo, conf=0.25, imgsz=imgsz, device=self.device, verbose=False
+            )[0].boxes
+
+        same, total = compare_boxes(finder(weights), finder(built))
+        if total == 0:
+            msg = f"{name} could not be checked: its weights find nothing in the test photos."
+            warnings.warn(msg, RuntimeWarning, stacklevel=3)
+        elif same < 0.8 * total:
+            msg = (
+                f"{name} is not usable and was not kept: it finds {same} of {total} objects that the "
+                "weights find in the test photos. Use half=False or another TensorRT version."
+            )
+            raise RuntimeError(msg)
 
     def _results_to_df(self, results: list[dict]) -> pd.DataFrame:
         """Convert per-box dicts (frame,res,x,y,x2,y2,conf,class) to DET_FIELDS with detect()'s rounding."""
@@ -939,7 +1127,8 @@ class Detector:
             Number of frames sent through the model in one forward pass. Default is None:
             use `self.batch` (see `Detector`). Larger values usually raise GPU throughput
             at the cost of more GPU memory and higher latency per flush; tune it to your
-            GPU and frame resolution.
+            GPU and frame resolution. A TensorRT engine takes at most the batch it was
+            exported for.
         return_df : bool, optional
             Whether to return the detections. Default is True. With False, rows are only
             written to `iou_file` (then required) and None is returned, so memory stays
@@ -997,6 +1186,7 @@ class Detector:
 
         """
         batch = self.batch if batch is None else batch
+        self._check_engine_settings(batch)
 
         def prepare():
             predictor = self._ensure_predictor()

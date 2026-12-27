@@ -12,6 +12,7 @@ previous stage's file and writes its own, so stages run on their own or chained.
 ```bash
 pip install dnt                 # detection, tracking, filtering, labeling
 pip install "dnt[refine]"       # track refinement: DINO/ReID encoders and VLM backends
+pip install "dnt[trt]"          # TensorRT engines for faster detection (NVIDIA GPU)
 pip install -e ".[dev]"         # from a checkout: tests and linting
 pip install -e ".[docs]"        # from a checkout: build this manual
 ```
